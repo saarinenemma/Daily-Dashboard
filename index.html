@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div class="container">
@@ -22,36 +22,29 @@
         <button id="theme-toggle" class="btn-icon" title="Switch Light/Dark Mode" aria-label="Toggle Theme">
           ☀️
         </button>
+        <button id="customize-btn" class="btn-secondary" aria-expanded="false" aria-controls="module-drawer">
+          ⚙️ Customize Feeds
+        </button>
         <button id="export-btn" class="btn-secondary" title="Download JSON backup">
           ↓ Backup JSON
         </button>
       </div>
     </header>
 
-    <!-- Daily Feeds (3-Column Grid) -->
-    <section class="feeds-grid" aria-label="Daily Inspiration">
-      <article class="card feed-card card-scripture">
-        <div class="card-header">
-          <span class="badge badge-gold">📖 Daily Scripture</span>
+    <!-- Collapsible Module Customizer -->
+    <section id="module-drawer" class="card module-drawer hidden" aria-label="Customize Dashboard Modules">
+      <div class="drawer-header">
+        <div>
+          <h3>Active Daily Modules</h3>
+          <p class="section-desc">Choose which daily feeds appear on your dashboard and get archived.</p>
         </div>
-        <blockquote id="bible-text" class="quote-text">Loading verse...</blockquote>
-        <cite id="bible-ref" class="quote-meta"></cite>
-      </article>
-
-      <article class="card feed-card card-fact">
-        <div class="card-header">
-          <span class="badge badge-cyan">🧠 Fun Fact</span>
-        </div>
-        <p id="fact-text" class="quote-text">Loading fact...</p>
-      </article>
-
-      <article class="card feed-card card-joke">
-        <div class="card-header">
-          <span class="badge badge-amber">👨 Dad Joke</span>
-        </div>
-        <p id="joke-text" class="quote-text">Loading joke...</p>
-      </article>
+        <button id="close-drawer-btn" class="btn-icon" aria-label="Close Customizer">✕</button>
+      </div>
+      <div id="module-toggles" class="module-toggles-grid"></div>
     </section>
+
+    <!-- Dynamic Modular Feeds Grid -->
+    <section id="feeds-grid" class="feeds-grid" aria-label="Daily Inspiration"></section>
 
     <!-- Main Workspace: Check-In + Archive -->
     <div class="workspace-grid">
@@ -110,7 +103,7 @@
         </div>
 
         <div id="archive-empty" class="empty-state">
-          <p>Select a date above to inspect your recorded check-in and the quotes from that day.</p>
+          <p>Select a date above to inspect your recorded check-in and the active feeds from that day.</p>
         </div>
 
         <div id="archive-display" class="archive-content hidden"></div>
@@ -118,6 +111,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
