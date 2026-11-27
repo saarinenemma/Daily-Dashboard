@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1 id="greeting">Daily Dashboard</h1>
+        <p id="current-date" class="subtitle"></p>
+      </div>
+      <div class="header-actions">
+        <button id="export-btn" class="btn-secondary" title="Download backup">Export JSON</button>
+      </div>
+    </header>
+
+    <!-- Daily Feeds (APIs) -->
+    <section class="feeds-grid">
+      <div class="card feed-card">
+        <h3>📖 Daily Scripture</h3>
+        <p id="bible-text" class="quote-text">Loading verse...</p>
+        <span id="bible-ref" class="quote-meta"></span>
+      </div>
+
+      <div class="card feed-card">
+        <h3>🧠 Fun Fact</h3>
+        <p id="fact-text" class="quote-text">Loading fact...</p>
+      </div>
+
+      <div class="card feed-card">
+        <h3>👨 Dad Joke</h3>
+        <p id="joke-text" class="quote-text">Loading joke...</p>
+      </div>
+    </section>
+
+    <!-- Daily Check-In Form -->
+    <section class="card journal-section">
+      <h2>Today's Check-In</h2>
+      <form id="journal-form">
+        <div class="form-group">
+          <label for="goals">🎯 Goals for Today</label>
+          <textarea id="goals" rows="3" placeholder="What are the top 1-3 things to tackle today?"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="resolutions">🧭 Daily Resolutions Check-In</label>
+          <textarea id="resolutions" rows="2" placeholder="How are your ongoing habits/resolutions going?"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="accomplishments">🏆 Accomplishments & Wins</label>
+          <textarea id="accomplishments" rows="3" placeholder="What went well today? (Big or small)"></textarea>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn-primary">Save Today's Entry</button>
+          <span id="save-status" class="status-msg"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- Archive Viewer -->
+    <section class="card archive-section">
+      <div class="archive-header">
+        <h2>📚 Past Entries & Daily Quotes</h2>
+        <select id="archive-select">
+          <option value="">Select a past date...</option>
+        </select>
+      </div>
+      <div id="archive-display" class="archive-content hidden"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
