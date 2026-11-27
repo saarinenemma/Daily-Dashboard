@@ -1,6 +1,15 @@
 const STORAGE_KEY = "brother_daily_dashboard_v1";
 const THEME_KEY = "brother_dashboard_theme";
 const MODULES_KEY = "brother_dashboard_active_modules";
+const TASKS_KEY = "brother_dashboard_recurring_tasks";
+
+const DEFAULT_RECURRING_TASKS = [
+  { id: "task_1", text: "Morning Scripture & Prayer" },
+  { id: "task_2", text: "Review top 3 priorities" },
+  { id: "task_3", text: "Screen-free playtime with the kids" }
+];
+
+let isEditingTasks = false;
 
 // Helper: Prevents slow APIs from hanging on "Loading..."
 async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
@@ -17,6 +26,14 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
 
 // Modular Registry: Add new daily feed widgets here anytime
 const FEED_MODULES = {
+  tasks: {
+    id: "tasks",
+    label: "✅ Daily Tasks",
+    description: "Persistent recurring daily checklist with daily completion tracking",
+    accentClass: "green",
+    defaultEnabled: true,
+    isInteractive: true
+  },
   bible: {
     id: "bible",
     label: "📖 Daily Scripture",
@@ -172,6 +189,47 @@ function saveDayData(dateKey, data) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(all));
 }
 
+function getRecurringTasks() {
+  try {
+    const raw = localStorage.getItem(TASKS_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    localStorage.removeItem(TASKS_KEY);
+  }
+  localStorage.setItem(TASKS_KEY, JSON.stringify(DEFAULT_RECURRING_TASKS));
+  return DEFAULT_RECURRING_TASKS;
+}
+
+function saveRecurringTasks(tasks) {
+  localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
+}
+
+function getTodayTaskStatus(todayKey) {
+  return getAllData()[todayKey]?.tasks || {};
+}
+
+function toggleTaskCompletion(todayKey, taskId, isDone) {
+  const tasks = getRecurringTasks();
+  const currentMap = getTodayTaskStatus(todayKey);
+  currentMap[taskId] = isDone;
+
+  // Store readable snapshot so archive displays task text even if list changes later
+  const snapshot = tasks.map(t => ({
+    id: t.id,
+    text: t.text,
+    done: Boolean(currentMap[t.id])
+  }));
+
+  saveDayData(todayKey, {
+    tasks: currentMap,
+    taskSnapshot: snapshot
+  });
+  populateArchiveDropdown();
+}
+
 function getActiveModules() {
   try {
     const raw = localStorage.getItem(MODULES_KEY);
@@ -219,6 +277,105 @@ function initTheme() {
   });
 }
 
+function escapeHTML(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function buildTasksCardHTML(todayKey) {
+  const tasks = getRecurringTasks();
+  const statusMap = getTodayTaskStatus(todayKey);
+  const completedCount = tasks.filter(t => Boolean(statusMap[t.id])).length;
+
+  const listHTML = tasks.length === 0
+    ? `<p class="section-desc" style="margin-bottom:0.5rem;">No daily tasks yet. Click <strong>Edit</strong> to add recurring habits.</p>`
+    : `<ul class="task-list">
+        ${tasks.map(t => {
+          const checked = Boolean(statusMap[t.id]);
+          return `
+            <li class="task-item ${checked ? "completed" : ""}">
+              <label class="task-check-label">
+                <input type="checkbox" class="task-checkbox" data-task-id="${escapeHTML(t.id)}" ${checked ? "checked" : ""}>
+                <span class="task-text">${escapeHTML(t.text)}</span>
+              </label>
+              ${isEditingTasks ? `<button type="button" class="task-delete-btn" data-delete-task="${escapeHTML(t.id)}" title="Remove task">✕</button>` : ""}
+            </li>
+          `;
+        }).join("")}
+      </ul>`;
+
+  const editorHTML = isEditingTasks
+    ? `<form id="add-task-form" class="task-add-form">
+        <input type="text" id="new-task-input" class="task-add-input" placeholder="Add recurring daily task..." required />
+        <button type="submit" class="btn-mini" style="color:var(--primary);border-color:var(--primary);">+ Add</button>
+      </form>`
+    : "";
+
+  return `
+    <article id="feed-card-tasks" class="card feed-card card-green">
+      <div>
+        <div class="card-header-flex">
+          <span class="badge badge-green">✅ Daily Tasks</span>
+          <button type="button" id="toggle-task-edit-btn" class="btn-mini">
+            ${isEditingTasks ? "Done" : "Edit"}
+          </button>
+        </div>
+        ${listHTML}
+        ${editorHTML}
+      </div>
+      <div class="task-progress">${completedCount} / ${tasks.length} completed today</div>
+    </article>
+  `;
+}
+
+function attachTaskCardListeners(todayKey) {
+  const editBtn = document.getElementById("toggle-task-edit-btn");
+  if (editBtn) {
+    editBtn.addEventListener("click", () => {
+      isEditingTasks = !isEditingTasks;
+      syncAndRenderModules(todayKey);
+    });
+  }
+
+  document.querySelectorAll(".task-checkbox").forEach(cb => {
+    cb.addEventListener("change", (e) => {
+      const taskId = e.target.dataset.taskId;
+      toggleTaskCompletion(todayKey, taskId, e.target.checked);
+      syncAndRenderModules(todayKey);
+    });
+  });
+
+  document.querySelectorAll(".task-delete-btn").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      const deleteId = e.target.dataset.deleteTask;
+      const updated = getRecurringTasks().filter(t => t.id !== deleteId);
+      saveRecurringTasks(updated);
+      syncAndRenderModules(todayKey);
+    });
+  });
+
+  const addForm = document.getElementById("add-task-form");
+  if (addForm) {
+    addForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("new-task-input");
+      const text = input.value.trim();
+      if (!text) return;
+      const updated = [
+        ...getRecurringTasks(),
+        { id: `task_${Date.now()}`, text }
+      ];
+      saveRecurringTasks(updated);
+      syncAndRenderModules(todayKey);
+      const nextInput = document.getElementById("new-task-input");
+      if (nextInput) nextInput.focus();
+    });
+  }
+}
+
 function formatModuleText(modId, text) {
   if (modId === "bible") {
     return `“${text}”`;
@@ -229,7 +386,10 @@ function formatModuleText(modId, text) {
   );
 }
 
-function buildModuleCardHTML(mod, text, meta) {
+function buildModuleCardHTML(mod, text, meta, todayKey) {
+  if (mod.id === "tasks") {
+    return buildTasksCardHTML(todayKey);
+  }
   const formattedText = formatModuleText(mod.id, text);
   const metaHTML = meta ? `<cite class="quote-meta">— ${meta}</cite>` : "";
 
@@ -244,7 +404,7 @@ function buildModuleCardHTML(mod, text, meta) {
   `;
 }
 
-// Fetch only enabled modules that aren't already cached for today
+// Fetch only enabled API modules that aren't already cached for today
 async function syncAndRenderModules(todayKey) {
   const activeIds = getActiveModules();
   const grid = document.getElementById("feeds-grid");
@@ -274,14 +434,19 @@ async function syncAndRenderModules(todayKey) {
       return buildModuleCardHTML(
         mod,
         item ? item.text : "Loading...",
-        item ? item.meta : ""
+        item ? item.meta : "",
+        todayKey
       );
     }).join("");
+
+    if (currentActive.includes("tasks")) {
+      attachTaskCardListeners(todayKey);
+    }
   };
 
   renderGrid(cachedFeeds);
 
-  const missingIds = activeIds.filter(id => !cachedFeeds[id]);
+  const missingIds = activeIds.filter(id => !FEED_MODULES[id].isInteractive && !cachedFeeds[id]);
   if (missingIds.length === 0) return;
 
   const updatedFeeds = { ...cachedFeeds };
@@ -370,6 +535,14 @@ function renderArchiveEntry(dateKey) {
 
   const j = data.journal || {};
   const f = data.feeds || {};
+  const taskSnap = data.taskSnapshot || [];
+
+  const taskArchiveBlock = taskSnap.length > 0
+    ? `<div class="archive-block">
+        <h4>✅ Daily Tasks</h4>
+        <div>${taskSnap.map(t => `${t.done ? "☑" : "☐"} ${escapeHTML(t.text)}`).join("\n")}</div>
+      </div>`
+    : "";
 
   const savedFeedBlocks = Object.entries(f).map(([id, item]) => {
     const mod = FEED_MODULES[id];
@@ -398,6 +571,7 @@ function renderArchiveEntry(dateKey) {
       <h4>🏆 Accomplishments</h4>
       <p>${j.accomplishments || "<em>No accomplishments recorded</em>"}</p>
     </div>
+    ${taskArchiveBlock}
     ${savedFeedBlocks ? `<hr class="archive-divider" />${savedFeedBlocks}` : ""}
   `;
 
@@ -441,7 +615,17 @@ document.addEventListener("DOMContentLoaded", () => {
       accomplishments: document.getElementById("accomplishments").value.trim(),
       updatedAt: new Date().toISOString()
     };
-    saveDayData(todayKey, { journal });
+
+    // Also snapshot today's task status on save
+    const tasks = getRecurringTasks();
+    const statusMap = getTodayTaskStatus(todayKey);
+    const taskSnapshot = tasks.map(t => ({
+      id: t.id,
+      text: t.text,
+      done: Boolean(statusMap[t.id])
+    }));
+
+    saveDayData(todayKey, { journal, taskSnapshot });
     populateArchiveDropdown();
 
     const status = document.getElementById("save-status");
@@ -457,7 +641,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Export JSON Backup
   document.getElementById("export-btn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(getAllData(), null, 2)], { type: "application/json" });
+    const exportPayload = {
+      recurringTasks: getRecurringTasks(),
+      activeModules: getActiveModules(),
+      entries: getAllData()
+    };
+    const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
