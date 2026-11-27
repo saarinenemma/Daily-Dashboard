@@ -1,78 +1,121 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Daily Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="container">
-    <header>
-      <div>
+    <!-- Top Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="eyebrow">DAILY BRIEFING</div>
         <h1 id="greeting">Daily Dashboard</h1>
         <p id="current-date" class="subtitle"></p>
       </div>
       <div class="header-actions">
-        <button id="export-btn" class="btn-secondary" title="Download backup">Export JSON</button>
+        <button id="theme-toggle" class="btn-icon" title="Switch Light/Dark Mode" aria-label="Toggle Theme">
+          ☀️
+        </button>
+        <button id="export-btn" class="btn-secondary" title="Download JSON backup">
+          ↓ Backup JSON
+        </button>
       </div>
     </header>
 
-    <!-- Daily Feeds (APIs) -->
-    <section class="feeds-grid">
-      <div class="card feed-card">
-        <h3>📖 Daily Scripture</h3>
-        <p id="bible-text" class="quote-text">Loading verse...</p>
-        <span id="bible-ref" class="quote-meta"></span>
-      </div>
+    <!-- Daily Feeds (3-Column Grid) -->
+    <section class="feeds-grid" aria-label="Daily Inspiration">
+      <article class="card feed-card card-scripture">
+        <div class="card-header">
+          <span class="badge badge-gold">📖 Daily Scripture</span>
+        </div>
+        <blockquote id="bible-text" class="quote-text">Loading verse...</blockquote>
+        <cite id="bible-ref" class="quote-meta"></cite>
+      </article>
 
-      <div class="card feed-card">
-        <h3>🧠 Fun Fact</h3>
+      <article class="card feed-card card-fact">
+        <div class="card-header">
+          <span class="badge badge-cyan">🧠 Fun Fact</span>
+        </div>
         <p id="fact-text" class="quote-text">Loading fact...</p>
-      </div>
+      </article>
 
-      <div class="card feed-card">
-        <h3>👨 Dad Joke</h3>
+      <article class="card feed-card card-joke">
+        <div class="card-header">
+          <span class="badge badge-amber">👨 Dad Joke</span>
+        </div>
         <p id="joke-text" class="quote-text">Loading joke...</p>
-      </div>
+      </article>
     </section>
 
-    <!-- Daily Check-In Form -->
-    <section class="card journal-section">
-      <h2>Today's Check-In</h2>
-      <form id="journal-form">
-        <div class="form-group">
-          <label for="goals">🎯 Goals for Today</label>
-          <textarea id="goals" rows="3" placeholder="What are the top 1-3 things to tackle today?"></textarea>
+    <!-- Main Workspace: Check-In + Archive -->
+    <div class="workspace-grid">
+      <!-- Daily Check-In Form -->
+      <section class="card journal-section">
+        <div class="section-header">
+          <div>
+            <h2>Today's Check-In</h2>
+            <p class="section-desc">Log your focus, habits, and daily wins.</p>
+          </div>
+          <span id="save-status" class="status-pill"></span>
+        </div>
+
+        <form id="journal-form">
+          <div class="form-group">
+            <label for="goals">
+              <span class="label-icon">🎯</span> Goals for Today
+            </label>
+            <textarea id="goals" rows="3" placeholder="• Top priority for work or home...&#10;• One thing to finish before dinner..."></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="resolutions">
+              <span class="label-icon">🧭</span> Daily Resolutions Update
+            </label>
+            <textarea id="resolutions" rows="2" placeholder="Progress on ongoing habits, reading, or personal goals..."></textarea>
+          </div>
+
+          <div class="form-group">
+            <label for="accomplishments">
+              <span class="label-icon">🏆</span> Accomplishments & Wins
+            </label>
+            <textarea id="accomplishments" rows="3" placeholder="What went well today? (Big milestones or small dad wins)"></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Save Today's Entry</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Archive Viewer -->
+      <aside class="card archive-section">
+        <div class="section-header">
+          <div>
+            <h2>Log Archive</h2>
+            <p class="section-desc">Review past entries & daily quotes.</p>
+          </div>
         </div>
 
         <div class="form-group">
-          <label for="resolutions">🧭 Daily Resolutions Check-In</label>
-          <textarea id="resolutions" rows="2" placeholder="How are your ongoing habits/resolutions going?"></textarea>
+          <label for="archive-select" class="sr-only">Select past date</label>
+          <select id="archive-select">
+            <option value="">Select a past date...</option>
+          </select>
         </div>
 
-        <div class="form-group">
-          <label for="accomplishments">🏆 Accomplishments & Wins</label>
-          <textarea id="accomplishments" rows="3" placeholder="What went well today? (Big or small)"></textarea>
+        <div id="archive-empty" class="empty-state">
+          <p>Select a date above to inspect your recorded check-in and the quotes from that day.</p>
         </div>
 
-        <div class="form-actions">
-          <button type="submit" class="btn-primary">Save Today's Entry</button>
-          <span id="save-status" class="status-msg"></span>
-        </div>
-      </form>
-    </section>
-
-    <!-- Archive Viewer -->
-    <section class="card archive-section">
-      <div class="archive-header">
-        <h2>📚 Past Entries & Daily Quotes</h2>
-        <select id="archive-select">
-          <option value="">Select a past date...</option>
-        </select>
-      </div>
-      <div id="archive-display" class="archive-content hidden"></div>
-    </section>
+        <div id="archive-display" class="archive-content hidden"></div>
+      </aside>
+    </div>
   </div>
 
   <script src="app.js"></script>
