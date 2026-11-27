@@ -10,8 +10,9 @@ const DEFAULT_RECURRING_TASKS = [
 ];
 
 let isEditingTasks = false;
+// Holds fetched feeds for today in memory until explicitly saved to the archive
+let sessionFeedsCache = {};
 
-// Helper: Prevents slow APIs from hanging on "Loading..."
 async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -24,7 +25,6 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
   }
 }
 
-// Modular Registry: Add new daily feed widgets here anytime
 const FEED_MODULES = {
   tasks: {
     id: "tasks",
@@ -207,27 +207,20 @@ function saveRecurringTasks(tasks) {
   localStorage.setItem(TASKS_KEY, JSON.stringify(tasks));
 }
 
+// Keep live checkbox state in memory/session until day is saved
+let sessionTaskStatus = {};
+
 function getTodayTaskStatus(todayKey) {
-  return getAllData()[todayKey]?.tasks || {};
+  if (Object.keys(sessionTaskStatus).length > 0) return sessionTaskStatus;
+  const saved = getAllData()[todayKey]?.tasks || {};
+  sessionTaskStatus = { ...saved };
+  return sessionTaskStatus;
 }
 
 function toggleTaskCompletion(todayKey, taskId, isDone) {
-  const tasks = getRecurringTasks();
   const currentMap = getTodayTaskStatus(todayKey);
   currentMap[taskId] = isDone;
-
-  // Store readable snapshot so archive displays task text even if list changes later
-  const snapshot = tasks.map(t => ({
-    id: t.id,
-    text: t.text,
-    done: Boolean(currentMap[t.id])
-  }));
-
-  saveDayData(todayKey, {
-    tasks: currentMap,
-    taskSnapshot: snapshot
-  });
-  populateArchiveDropdown();
+  sessionTaskStatus = currentMap;
 }
 
 function getActiveModules() {
@@ -404,7 +397,7 @@ function buildModuleCardHTML(mod, text, meta, todayKey) {
   `;
 }
 
-// Fetch only enabled API modules that aren't already cached for today
+// Fetch active API modules into sessionFeedsCache without writing to the archive yet
 async function syncAndRenderModules(todayKey) {
   const activeIds = getActiveModules();
   const grid = document.getElementById("feeds-grid");
@@ -417,10 +410,14 @@ async function syncAndRenderModules(todayKey) {
   }
 
   grid.classList.remove("empty-feeds");
-  const all = getAllData();
-  const cachedFeeds = all[todayKey]?.feeds || {};
 
-  const renderGrid = (feedsMap) => {
+  // Seed sessionFeedsCache from any already-saved entry for today on first load
+  if (Object.keys(sessionFeedsCache).length === 0) {
+    const savedToday = getAllData()[todayKey]?.feeds || {};
+    sessionFeedsCache = { ...savedToday };
+  }
+
+  const renderGrid = () => {
     const currentActive = getActiveModules();
     if (currentActive.length === 0) {
       grid.innerHTML = "";
@@ -430,7 +427,7 @@ async function syncAndRenderModules(todayKey) {
     grid.classList.remove("empty-feeds");
     grid.innerHTML = currentActive.map(id => {
       const mod = FEED_MODULES[id];
-      const item = feedsMap[id];
+      const item = sessionFeedsCache[id];
       return buildModuleCardHTML(
         mod,
         item ? item.text : "Loading...",
@@ -444,24 +441,21 @@ async function syncAndRenderModules(todayKey) {
     }
   };
 
-  renderGrid(cachedFeeds);
+  renderGrid();
 
-  const missingIds = activeIds.filter(id => !FEED_MODULES[id].isInteractive && !cachedFeeds[id]);
+  const missingIds = activeIds.filter(id => !FEED_MODULES[id].isInteractive && !sessionFeedsCache[id]);
   if (missingIds.length === 0) return;
-
-  const updatedFeeds = { ...cachedFeeds };
 
   await Promise.allSettled(
     missingIds.map(async (id) => {
       const mod = FEED_MODULES[id];
       try {
-        updatedFeeds[id] = await mod.fetch();
+        sessionFeedsCache[id] = await mod.fetch();
       } catch (err) {
         console.warn(`Fallback used for module "${id}":`, err);
-        updatedFeeds[id] = mod.fallback;
+        sessionFeedsCache[id] = mod.fallback;
       }
-      saveDayData(todayKey, { feeds: updatedFeeds });
-      renderGrid(updatedFeeds);
+      renderGrid();
     })
   );
 }
@@ -606,9 +600,11 @@ document.addEventListener("DOMContentLoaded", () => {
     customizeBtn.setAttribute("aria-expanded", "false");
   });
 
-  // Journal Save
+  // Save Today's Entry: persists journal + ONLY currently active modules
   document.getElementById("journal-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    const activeIds = getActiveModules();
+
     const journal = {
       goals: document.getElementById("goals").value.trim(),
       resolutions: document.getElementById("resolutions").value.trim(),
@@ -616,17 +612,42 @@ document.addEventListener("DOMContentLoaded", () => {
       updatedAt: new Date().toISOString()
     };
 
-    // Also snapshot today's task status on save
-    const tasks = getRecurringTasks();
-    const statusMap = getTodayTaskStatus(todayKey);
-    const taskSnapshot = tasks.map(t => ({
-      id: t.id,
-      text: t.text,
-      done: Boolean(statusMap[t.id])
-    }));
+    // Only archive API feeds that are currently active on the dashboard
+    const activeFeedsToSave = {};
+    activeIds.forEach(id => {
+      if (!FEED_MODULES[id].isInteractive && sessionFeedsCache[id]) {
+        activeFeedsToSave[id] = sessionFeedsCache[id];
+      }
+    });
 
-    saveDayData(todayKey, { journal, taskSnapshot });
+    // Only archive Daily Tasks if the tasks module is currently active
+    let tasksToSave = {};
+    let taskSnapshotToSave = [];
+    if (activeIds.includes("tasks")) {
+      const tasks = getRecurringTasks();
+      const statusMap = getTodayTaskStatus(todayKey);
+      tasksToSave = { ...statusMap };
+      taskSnapshotToSave = tasks.map(t => ({
+        id: t.id,
+        text: t.text,
+        done: Boolean(statusMap[t.id])
+      }));
+    }
+
+    saveDayData(todayKey, {
+      journal,
+      feeds: activeFeedsToSave,
+      tasks: tasksToSave,
+      taskSnapshot: taskSnapshotToSave
+    });
+
     populateArchiveDropdown();
+
+    // Refresh archive view immediately if today's date is currently selected
+    const archiveSelect = document.getElementById("archive-select");
+    if (archiveSelect.value === todayKey) {
+      renderArchiveEntry(todayKey);
+    }
 
     const status = document.getElementById("save-status");
     status.textContent = "✓ Saved";
