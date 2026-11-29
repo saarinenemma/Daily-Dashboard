@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=11" />
 </head>
 <body>
   <div class="container">
@@ -36,7 +36,7 @@
       <div class="drawer-header">
         <div>
           <h3>Active Daily Modules</h3>
-          <p class="section-desc">Toggle built-in feeds or build your own recurring widgets.</p>
+          <p class="section-desc">Toggle built-in feeds or build your own recurring widgets and API feeds.</p>
         </div>
         <button id="close-drawer-btn" class="btn-icon" aria-label="Close Customizer">✕</button>
       </div>
@@ -50,7 +50,7 @@
         <form id="create-module-form" class="builder-grid">
           <div class="builder-field">
             <label for="custom-mod-title">Module Title</label>
-            <input type="text" id="custom-mod-title" placeholder="e.g., Energy Level, Kid Quote, Reading..." required />
+            <input type="text" id="custom-mod-title" placeholder="e.g., Energy Level, Stoic Quote..." required />
           </div>
 
           <div class="builder-field">
@@ -59,12 +59,18 @@
               <option value="textbox">Textbox (Daily Note)</option>
               <option value="slider">Slider (1–10 Scale)</option>
               <option value="checklist">Checklist (Recurring Items)</option>
+              <option value="api">API Feed (JSON Endpoint)</option>
             </select>
           </div>
 
           <div class="builder-field" id="builder-options-wrap">
             <label for="custom-mod-options" id="builder-options-label">Placeholder Text (Optional)</label>
             <input type="text" id="custom-mod-options" placeholder="e.g., Write a quick thought..." />
+          </div>
+
+          <div class="builder-field hidden" id="builder-api-path-wrap">
+            <label for="custom-mod-api-path">JSON Path (text | optional meta)</label>
+            <input type="text" id="custom-mod-api-path" placeholder="e.g., text | author" />
           </div>
 
           <div class="builder-submit">
@@ -142,6 +148,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=10"></script>
+  <script src="app.js?v=11"></script>
 </body>
 </html>
