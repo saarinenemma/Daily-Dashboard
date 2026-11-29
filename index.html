@@ -7,11 +7,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=20" />
 </head>
 <body>
   <div class="container">
-    <!-- Top Bar -->
+    <!-- Top Bar with Global Save & Status -->
     <header class="top-bar">
       <div class="brand">
         <div class="eyebrow">DAILY BRIEFING</div>
@@ -19,6 +19,10 @@
         <p id="current-date" class="subtitle"></p>
       </div>
       <div class="header-actions">
+        <span id="save-status" class="status-pill" aria-live="polite"></span>
+        <button type="submit" form="journal-form" id="save-today-btn" class="btn-primary btn-header-save">
+          Save Today's Entry
+        </button>
         <button id="theme-toggle" class="btn-icon" title="Switch Light/Dark Mode" aria-label="Toggle Theme">
           ☀️
         </button>
@@ -28,21 +32,73 @@
         <button id="export-btn" class="btn-secondary" title="Download JSON backup">
           ↓ Backup JSON
         </button>
+        <button id="import-btn" class="btn-secondary" title="Restore from a JSON backup file">
+          ↑ Restore JSON
+        </button>
+        <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
       </div>
     </header>
+
+    <!-- First-Visit Welcome & Quick-Start Banner -->
+    <section id="welcome-banner" class="card welcome-banner hidden" aria-label="Welcome Guide">
+      <div class="welcome-header">
+        <div>
+          <div class="eyebrow">WELCOME // QUICK START</div>
+          <h3>Your Private, Local-First Daily Dashboard</h3>
+        </div>
+        <button type="button" id="dismiss-welcome-btn" class="btn-icon" aria-label="Dismiss welcome guide">✕</button>
+      </div>
+
+      <p class="welcome-intro">
+        Everything here runs 100% locally in your browser—no accounts, subscriptions, or cloud servers. Here is how to get started:
+      </p>
+
+      <div class="welcome-steps">
+        <div class="welcome-step">
+          <strong>1. Customize Your Feed</strong>
+          <span>Toggle built-in daily inspiration, reorder cards with <code>← →</code>, or build custom trackers in <em>⚙️ Customize Feeds</em>.</span>
+        </div>
+        <div class="welcome-step">
+          <strong>2. Check In &amp; Save</strong>
+          <span>Check off daily tasks and log your focus below, then click <em>Save Today's Entry</em> in the top bar to snapshot the day into your <em>Log Archive</em>.</span>
+        </div>
+        <div class="welcome-step">
+          <strong>3. Moving from Another Browser?</strong>
+          <span>Your data lives in this browser's local storage. If you already have a backup file, restore your history now—or use <em>↓ Backup JSON</em> periodically.</span>
+        </div>
+      </div>
+
+      <div class="welcome-actions">
+        <button type="button" id="welcome-restore-btn" class="btn-secondary">
+          ↑ Restore JSON Backup
+        </button>
+        <button type="button" id="welcome-got-it-btn" class="btn-primary btn-welcome-dismiss">
+          Got it, let's get started
+        </button>
+      </div>
+    </section>
 
     <!-- Collapsible Module Customizer & Builder -->
     <section id="module-drawer" class="card module-drawer hidden" aria-label="Customize Dashboard Modules">
       <div class="drawer-header">
         <div>
-          <h3>Active Daily Modules</h3>
-          <p class="section-desc">Toggle built-in feeds or build your own recurring widgets and API feeds.</p>
+          <h3>Customize Dashboard Modules</h3>
+          <p class="section-desc">Toggle modules on or off below, and use the <strong>← →</strong> arrows on any active feed card to reorder your layout.</p>
         </div>
         <button id="close-drawer-btn" class="btn-icon" aria-label="Close Customizer">✕</button>
       </div>
 
-      <!-- Existing + Custom Module Toggles -->
-      <div id="module-toggles" class="module-toggles-grid"></div>
+      <!-- Built-In Modules Section -->
+      <div class="module-group">
+        <h4 class="module-group-title">Built-In Modules</h4>
+        <div id="builtin-module-toggles" class="module-toggles-grid"></div>
+      </div>
+
+      <!-- Custom Modules Section -->
+      <div class="module-group module-group-custom">
+        <h4 class="module-group-title">Your Custom Modules</h4>
+        <div id="custom-module-toggles" class="module-toggles-grid"></div>
+      </div>
 
       <!-- Custom Module Creator -->
       <div class="custom-builder">
@@ -142,7 +198,6 @@
             <h2>Today's Check-In</h2>
             <p class="section-desc">Log your focus, habits, and daily wins.</p>
           </div>
-          <span id="save-status" class="status-pill"></span>
         </div>
 
         <form id="journal-form">
@@ -165,10 +220,6 @@
               <span class="label-icon">🏆</span> Accomplishments & Wins
             </label>
             <textarea id="accomplishments" rows="3" placeholder="What went well today? (Big milestones or small dad wins)"></textarea>
-          </div>
-
-          <div class="form-actions">
-            <button type="submit" class="btn-primary">Save Today's Entry</button>
           </div>
         </form>
       </section>
@@ -217,18 +268,18 @@
               <ul class="about-list">
                 <li><strong>Morning Calibration:</strong> Read your active daily feeds, check off recurring habits in <em>Daily Tasks</em>, and set 1–3 realistic goals before diving into code or meetings.</li>
                 <li><strong>Custom Trackers:</strong> Open <em>Customize Feeds</em> to build your own sliders (energy, focus), checklists, or custom JSON API feeds.</li>
-                <li><strong>Evening Wrap-Up:</strong> Log small wins in <em>Accomplishments</em> and hit <em>Save Today's Entry</em> to snapshot your active modules into the <em>Log Archive</em>.</li>
+                <li><strong>Evening Wrap-Up:</strong> Log small wins in <em>Accomplishments</em> and hit <em>Save Today's Entry</em> in the top bar to snapshot all active modules into the <em>Log Archive</em>.</li>
               </ul>
             </div>
           </div>
           <p class="about-note">
-            <strong>Privacy &amp; Portability:</strong> All entries and custom modules live in your browser's <code>localStorage</code>. Use <strong>↓ Backup JSON</strong> in the top bar periodically to export a complete copy of your history.
+            <strong>Privacy &amp; Portability:</strong> All entries and custom modules live in your browser's <code>localStorage</code>. Use <strong>↓ Backup JSON</strong> and <strong>↑ Restore JSON</strong> in the top bar to export or reload a complete copy of your history.
           </p>
         </div>
       </details>
     </footer>
   </div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
