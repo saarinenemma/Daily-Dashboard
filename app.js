@@ -725,12 +725,12 @@ function renderModuleToggles(todayKey) {
   const allModules = Object.values(getAllModulesMap());
 
   container.innerHTML = allModules.map(mod => `
-    <label class="module-toggle-item" for="toggle-${escapeHTML(mod.id)}">
+    <label class="module-toggle-item" for="toggle-${escapeHTML(mod.id)}" title="${escapeHTML(mod.description)}">
       <div class="module-info">
         <span class="module-title">${escapeHTML(mod.label)}</span>
         <span class="module-desc">${escapeHTML(mod.description)}</span>
       </div>
-      <div style="display:flex;align-items:center;gap:0.4rem;">
+      <div class="module-actions-end">
         ${mod.isCustom ? `<button type="button" class="module-delete-btn" data-delete-custom-mod="${escapeHTML(mod.id)}" title="Delete custom module">🗑</button>` : ""}
         <span class="switch">
           <input type="checkbox" id="toggle-${escapeHTML(mod.id)}" data-module-id="${escapeHTML(mod.id)}" ${activeIds.has(mod.id) ? "checked" : ""}>
@@ -775,6 +775,26 @@ function initCustomModuleBuilder(todayKey) {
   const apiPathWrap = document.getElementById("builder-api-path-wrap");
   const apiPathInput = document.getElementById("custom-mod-api-path");
   const form = document.getElementById("create-module-form");
+
+  // API Help & Examples Panel Toggle + Auto-fill
+  const apiHelpBtn = document.getElementById("api-help-toggle");
+  const apiHelpPanel = document.getElementById("api-examples-panel");
+  if (apiHelpBtn && apiHelpPanel) {
+    apiHelpBtn.addEventListener("click", () => {
+      const isHidden = apiHelpPanel.classList.toggle("hidden");
+      apiHelpBtn.setAttribute("aria-expanded", String(!isHidden));
+    });
+  }
+
+  document.querySelectorAll(".fill-api-example").forEach(btn => {
+    btn.addEventListener("click", () => {
+      typeSelect.value = "api";
+      typeSelect.dispatchEvent(new Event("change"));
+      document.getElementById("custom-mod-title").value = btn.dataset.exTitle || "";
+      optInput.value = btn.dataset.exUrl || "";
+      apiPathInput.value = btn.dataset.exPath || "";
+    });
+  });
 
   typeSelect.addEventListener("change", () => {
     const val = typeSelect.value;
@@ -983,7 +1003,6 @@ document.addEventListener("DOMContentLoaded", () => {
       updatedAt: new Date().toISOString()
     };
 
-    // Persist active built-in AND custom API feeds (including label snapshot in case custom module is later deleted)
     const activeFeedsToSave = {};
     activeIds.forEach(id => {
       const mod = allMap[id];
@@ -1008,7 +1027,6 @@ document.addEventListener("DOMContentLoaded", () => {
       }));
     }
 
-    // Snapshot active interactive custom modules
     const customVals = getTodayCustomValues(todayKey);
     const customModulesToSave = {};
     const customSnapshotsToSave = [];
