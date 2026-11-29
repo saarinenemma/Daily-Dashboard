@@ -3,6 +3,7 @@ const THEME_KEY = "brother_dashboard_theme";
 const MODULES_KEY = "brother_dashboard_active_modules";
 const TASKS_KEY = "brother_dashboard_recurring_tasks";
 const CUSTOM_MODULES_KEY = "brother_dashboard_custom_modules";
+const ONBOARDED_KEY = "brother_dashboard_onboarded_v1";
 
 const DEFAULT_RECURRING_TASKS = [
   { id: "task_1", text: "Morning Scripture & Prayer" },
@@ -15,6 +16,49 @@ let editingCustomId = null;
 let sessionFeedsCache = {};
 let sessionTaskStatus = {};
 let sessionCustomValues = {};
+let hasUnsavedChanges = false;
+let savedStatusTimer = null;
+let draggedModuleId = null;
+
+function updateSaveIndicator() {
+  const status = document.getElementById("save-status");
+  const saveBtn = document.getElementById("save-today-btn");
+  if (!status || !saveBtn) return;
+
+  if (hasUnsavedChanges) {
+    if (savedStatusTimer) clearTimeout(savedStatusTimer);
+    status.textContent = "● Unsaved changes";
+    status.classList.remove("saved");
+    status.classList.add("visible", "unsaved");
+    saveBtn.classList.add("has-unsaved");
+  } else {
+    status.classList.remove("unsaved");
+    saveBtn.classList.remove("has-unsaved");
+  }
+}
+
+function markUnsaved() {
+  if (!hasUnsavedChanges) {
+    hasUnsavedChanges = true;
+    updateSaveIndicator();
+  }
+}
+
+function markSaved(label = "✓ Saved") {
+  hasUnsavedChanges = false;
+  updateSaveIndicator();
+
+  const status = document.getElementById("save-status");
+  if (!status) return;
+  status.textContent = label;
+  status.classList.add("visible", "saved");
+  if (savedStatusTimer) clearTimeout(savedStatusTimer);
+  savedStatusTimer = setTimeout(() => {
+    if (!hasUnsavedChanges) {
+      status.classList.remove("visible", "saved");
+    }
+  }, 2800);
+}
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
   const controller = new AbortController();
@@ -273,6 +317,7 @@ function toggleTaskCompletion(todayKey, taskId, isDone) {
   const currentMap = getTodayTaskStatus(todayKey);
   currentMap[taskId] = isDone;
   sessionTaskStatus = currentMap;
+  markUnsaved();
 }
 
 function getTodayCustomValues(todayKey) {
@@ -302,6 +347,32 @@ function getActiveModules() {
 
 function setActiveModules(ids) {
   localStorage.setItem(MODULES_KEY, JSON.stringify(ids));
+}
+
+function moveActiveModule(moduleId, direction, todayKey) {
+  const list = getActiveModules();
+  const index = list.indexOf(moduleId);
+  if (index === -1) return;
+  const targetIndex = index + direction;
+  if (targetIndex < 0 || targetIndex >= list.length) return;
+
+  const [moved] = list.splice(index, 1);
+  list.splice(targetIndex, 0, moved);
+  setActiveModules(list);
+  syncAndRenderModules(todayKey);
+}
+
+function reorderActiveModulesByDrag(sourceId, targetId, todayKey) {
+  if (!sourceId || !targetId || sourceId === targetId) return;
+  const list = getActiveModules();
+  const fromIdx = list.indexOf(sourceId);
+  const toIdx = list.indexOf(targetId);
+  if (fromIdx === -1 || toIdx === -1) return;
+
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  setActiveModules(list);
+  syncAndRenderModules(todayKey);
 }
 
 function setGreeting() {
@@ -338,8 +409,15 @@ function escapeHTML(str) {
     .replace(/"/g, "&quot;");
 }
 
+function buildReorderControlsHTML(modId, index, total) {
+  return `
+    <button type="button" class="reorder-btn move-mod-left" data-move-id="${escapeHTML(modId)}" ${index === 0 ? "disabled" : ""} title="Move earlier in feed" aria-label="Move module left">←</button>
+    <button type="button" class="reorder-btn move-mod-right" data-move-id="${escapeHTML(modId)}" ${index === total - 1 ? "disabled" : ""} title="Move later in feed" aria-label="Move module right">→</button>
+  `;
+}
+
 /* Built-in Daily Tasks Card */
-function buildTasksCardHTML(todayKey) {
+function buildTasksCardHTML(todayKey, index, total) {
   const tasks = getRecurringTasks();
   const statusMap = getTodayTaskStatus(todayKey);
   const completedCount = tasks.filter(t => Boolean(statusMap[t.id])).length;
@@ -369,13 +447,16 @@ function buildTasksCardHTML(todayKey) {
     : "";
 
   return `
-    <article id="feed-card-tasks" class="card feed-card card-green">
+    <article id="feed-card-tasks" class="card feed-card card-green" draggable="true" data-feed-mod-id="tasks">
       <div>
         <div class="card-header-flex">
           <span class="badge badge-green">✅ Daily Tasks</span>
-          <button type="button" id="toggle-task-edit-btn" class="btn-mini">
-            ${isEditingTasks ? "Done" : "Edit"}
-          </button>
+          <div class="card-controls-group">
+            ${buildReorderControlsHTML("tasks", index, total)}
+            <button type="button" id="toggle-task-edit-btn" class="btn-mini">
+              ${isEditingTasks ? "Done" : "Edit"}
+            </button>
+          </div>
         </div>
         ${listHTML}
         ${editorHTML}
@@ -386,7 +467,7 @@ function buildTasksCardHTML(todayKey) {
 }
 
 /* User-Created Interactive Custom Module Card (Checklist, Slider, or Textbox) */
-function buildCustomCardHTML(mod, todayKey) {
+function buildCustomCardHTML(mod, todayKey, index, total) {
   const cfg = mod.customConfig;
   const isEditing = editingCustomId === mod.id;
   const valuesMap = getTodayCustomValues(todayKey);
@@ -398,9 +479,12 @@ function buildCustomCardHTML(mod, todayKey) {
         ? `<input type="text" class="editable-title-input" data-edit-title-id="${escapeHTML(mod.id)}" value="${escapeHTML(cfg.title)}" />`
         : `<span class="badge badge-${mod.accentClass}">✨ ${escapeHTML(cfg.title)}</span>`
       }
-      <button type="button" class="btn-mini custom-edit-toggle" data-custom-edit-id="${escapeHTML(mod.id)}">
-        ${isEditing ? "Done" : "Edit"}
-      </button>
+      <div class="card-controls-group">
+        ${buildReorderControlsHTML(mod.id, index, total)}
+        <button type="button" class="btn-mini custom-edit-toggle" data-custom-edit-id="${escapeHTML(mod.id)}">
+          ${isEditing ? "Done" : "Edit"}
+        </button>
+      </div>
     </div>
   `;
 
@@ -464,7 +548,7 @@ function buildCustomCardHTML(mod, todayKey) {
   }
 
   return `
-    <article id="feed-card-${escapeHTML(mod.id)}" class="card feed-card card-${mod.accentClass}">
+    <article id="feed-card-${escapeHTML(mod.id)}" class="card feed-card card-${mod.accentClass}" draggable="true" data-feed-mod-id="${escapeHTML(mod.id)}">
       <div>
         ${headerHTML}
         ${bodyHTML}
@@ -475,6 +559,58 @@ function buildCustomCardHTML(mod, todayKey) {
 }
 
 function attachInteractiveListeners(todayKey) {
+  document.querySelectorAll(".move-mod-left").forEach(btn => {
+    btn.addEventListener("click", () => {
+      moveActiveModule(btn.dataset.moveId, -1, todayKey);
+    });
+  });
+
+  document.querySelectorAll(".move-mod-right").forEach(btn => {
+    btn.addEventListener("click", () => {
+      moveActiveModule(btn.dataset.moveId, 1, todayKey);
+    });
+  });
+
+  document.querySelectorAll(".feed-card[data-feed-mod-id]").forEach(card => {
+    card.addEventListener("dragstart", (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(e.target.tagName)) {
+        e.preventDefault();
+        return;
+      }
+      draggedModuleId = card.dataset.feedModId;
+      card.classList.add("dragging");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", draggedModuleId);
+      }
+    });
+
+    card.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (draggedModuleId && card.dataset.feedModId !== draggedModuleId) {
+        card.classList.add("drag-over");
+      }
+    });
+
+    card.addEventListener("dragleave", () => {
+      card.classList.remove("drag-over");
+    });
+
+    card.addEventListener("drop", (e) => {
+      e.preventDefault();
+      card.classList.remove("drag-over");
+      const targetId = card.dataset.feedModId;
+      if (draggedModuleId && targetId && draggedModuleId !== targetId) {
+        reorderActiveModulesByDrag(draggedModuleId, targetId, todayKey);
+      }
+    });
+
+    card.addEventListener("dragend", () => {
+      draggedModuleId = null;
+      document.querySelectorAll(".feed-card").forEach(c => c.classList.remove("dragging", "drag-over"));
+    });
+  });
+
   const editBtn = document.getElementById("toggle-task-edit-btn");
   if (editBtn) {
     editBtn.addEventListener("click", () => {
@@ -494,6 +630,7 @@ function attachInteractiveListeners(todayKey) {
     btn.addEventListener("click", (e) => {
       const updated = getRecurringTasks().filter(t => t.id !== e.target.dataset.deleteTask);
       saveRecurringTasks(updated);
+      markUnsaved();
       syncAndRenderModules(todayKey);
     });
   });
@@ -506,6 +643,7 @@ function attachInteractiveListeners(todayKey) {
       const text = input.value.trim();
       if (!text) return;
       saveRecurringTasks([...getRecurringTasks(), { id: `task_${Date.now()}`, text }]);
+      markUnsaved();
       syncAndRenderModules(todayKey);
       const nextInput = document.getElementById("new-task-input");
       if (nextInput) nextInput.focus();
@@ -522,6 +660,7 @@ function attachInteractiveListeners(todayKey) {
             cm.id === modId ? { ...cm, title: titleInput.value.trim() } : cm
           );
           saveCustomModules(list);
+          markUnsaved();
           renderModuleToggles(todayKey);
         }
         editingCustomId = null;
@@ -541,6 +680,7 @@ function attachInteractiveListeners(todayKey) {
       const vals = getTodayCustomValues(todayKey);
       vals[modId] = { type: "slider", value: val };
       sessionCustomValues = vals;
+      markUnsaved();
     });
   });
 
@@ -550,6 +690,7 @@ function attachInteractiveListeners(todayKey) {
       const vals = getTodayCustomValues(todayKey);
       vals[modId] = { type: "textbox", text: e.target.value };
       sessionCustomValues = vals;
+      markUnsaved();
     });
   });
 
@@ -562,6 +703,7 @@ function attachInteractiveListeners(todayKey) {
       existing[itemId] = e.target.checked;
       vals[modId] = { type: "checklist", checked: existing };
       sessionCustomValues = vals;
+      markUnsaved();
       syncAndRenderModules(todayKey);
     });
   });
@@ -575,6 +717,7 @@ function attachInteractiveListeners(todayKey) {
         return { ...cm, items: (cm.items || []).filter(it => it.id !== itemId) };
       });
       saveCustomModules(list);
+      markUnsaved();
       syncAndRenderModules(todayKey);
     });
   });
@@ -594,6 +737,7 @@ function attachInteractiveListeners(todayKey) {
         };
       });
       saveCustomModules(list);
+      markUnsaved();
       syncAndRenderModules(todayKey);
     });
   });
@@ -610,20 +754,23 @@ function formatModuleText(modId, text) {
   );
 }
 
-function buildModuleCardHTML(mod, text, meta, todayKey) {
+function buildModuleCardHTML(mod, text, meta, todayKey, index, total) {
   if (mod.id === "tasks") {
-    return buildTasksCardHTML(todayKey);
+    return buildTasksCardHTML(todayKey, index, total);
   }
   if (mod.isCustom && mod.isInteractive) {
-    return buildCustomCardHTML(mod, todayKey);
+    return buildCustomCardHTML(mod, todayKey, index, total);
   }
   const formattedText = formatModuleText(mod.id, text);
   const metaHTML = meta ? `<cite class="quote-meta">— ${escapeHTML(meta)}</cite>` : "";
 
   return `
-    <article id="feed-card-${escapeHTML(mod.id)}" class="card feed-card card-${mod.accentClass}">
+    <article id="feed-card-${escapeHTML(mod.id)}" class="card feed-card card-${mod.accentClass}" draggable="true" data-feed-mod-id="${escapeHTML(mod.id)}">
       <div class="card-header">
         <span class="badge badge-${mod.accentClass}">${escapeHTML(mod.label)}</span>
+        <div class="card-controls-group">
+          ${buildReorderControlsHTML(mod.id, index, total)}
+        </div>
       </div>
       <div class="quote-text">${formattedText}</div>
       ${metaHTML}
@@ -659,14 +806,17 @@ async function syncAndRenderModules(todayKey) {
       return;
     }
     grid.classList.remove("empty-feeds");
-    grid.innerHTML = currentActive.map(id => {
+    const total = currentActive.length;
+    grid.innerHTML = currentActive.map((id, index) => {
       const mod = currentMap[id];
       const item = sessionFeedsCache[id];
       return buildModuleCardHTML(
         mod,
         item ? item.text : "Loading...",
         item ? item.meta : "",
-        todayKey
+        todayKey,
+        index,
+        total
       );
     }).join("");
 
@@ -695,32 +845,45 @@ async function syncAndRenderModules(todayKey) {
   );
 }
 
+function buildToggleCardHTML(mod, activeIds) {
+  const isLong = mod.label.length > 26 || mod.description.length > 36;
+  return `
+    <div class="module-toggle-item" data-card-id="${escapeHTML(mod.id)}">
+      <div class="module-info" role="button" tabindex="0" aria-expanded="false" title="Click to expand or collapse full details">
+        <span class="module-title">${escapeHTML(mod.label)}</span>
+        <span class="module-desc">${escapeHTML(mod.description)}</span>
+        ${isLong ? `<span class="module-expand-hint">Show more ▾</span>` : ""}
+      </div>
+      <div class="module-actions-end">
+        ${mod.isCustom ? `<button type="button" class="module-delete-btn" data-delete-custom-mod="${escapeHTML(mod.id)}" title="Delete custom module">🗑</button>` : ""}
+        <label class="switch" aria-label="Toggle ${escapeHTML(mod.label)}">
+          <input type="checkbox" id="toggle-${escapeHTML(mod.id)}" data-module-id="${escapeHTML(mod.id)}" ${activeIds.has(mod.id) ? "checked" : ""}>
+          <span class="slider"></span>
+        </label>
+      </div>
+    </div>
+  `;
+}
+
 function renderModuleToggles(todayKey) {
-  const container = document.getElementById("module-toggles");
+  const builtinContainer = document.getElementById("builtin-module-toggles");
+  const customContainer = document.getElementById("custom-module-toggles");
+  const drawer = document.getElementById("module-drawer");
+  if (!builtinContainer || !customContainer || !drawer) return;
+
   const activeIds = new Set(getActiveModules());
   const allModules = Object.values(getAllModulesMap());
 
-  container.innerHTML = allModules.map(mod => {
-    const isLong = mod.label.length > 26 || mod.description.length > 36;
-    return `
-      <div class="module-toggle-item" data-card-id="${escapeHTML(mod.id)}">
-        <div class="module-info" role="button" tabindex="0" aria-expanded="false" title="Click to expand or collapse full details">
-          <span class="module-title">${escapeHTML(mod.label)}</span>
-          <span class="module-desc">${escapeHTML(mod.description)}</span>
-          ${isLong ? `<span class="module-expand-hint">Show more ▾</span>` : ""}
-        </div>
-        <div class="module-actions-end">
-          ${mod.isCustom ? `<button type="button" class="module-delete-btn" data-delete-custom-mod="${escapeHTML(mod.id)}" title="Delete custom module">🗑</button>` : ""}
-          <label class="switch" aria-label="Toggle ${escapeHTML(mod.label)}">
-            <input type="checkbox" id="toggle-${escapeHTML(mod.id)}" data-module-id="${escapeHTML(mod.id)}" ${activeIds.has(mod.id) ? "checked" : ""}>
-            <span class="slider"></span>
-          </label>
-        </div>
-      </div>
-    `;
-  }).join("");
+  const builtinModules = allModules.filter(m => !m.isCustom);
+  const customModules = allModules.filter(m => m.isCustom);
 
-  container.querySelectorAll(".module-info").forEach(infoEl => {
+  builtinContainer.innerHTML = builtinModules.map(mod => buildToggleCardHTML(mod, activeIds)).join("");
+
+  customContainer.innerHTML = customModules.length > 0
+    ? customModules.map(mod => buildToggleCardHTML(mod, activeIds)).join("")
+    : `<p class="empty-custom-msg">No custom modules yet. Use the form below to create a custom tracker, checklist, or JSON API feed.</p>`;
+
+  drawer.querySelectorAll(".module-info").forEach(infoEl => {
     const toggleExpand = () => {
       const card = infoEl.closest(".module-toggle-item");
       const expanded = card.classList.toggle("expanded");
@@ -740,27 +903,29 @@ function renderModuleToggles(todayKey) {
     });
   });
 
-  container.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
+  drawer.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
     checkbox.addEventListener("change", (e) => {
       const id = e.target.dataset.moduleId;
-      const current = new Set(getActiveModules());
+      const current = getActiveModules();
       if (e.target.checked) {
-        current.add(id);
+        if (!current.includes(id)) current.push(id);
+        setActiveModules(current);
       } else {
-        current.delete(id);
+        setActiveModules(current.filter(item => item !== id));
       }
-      setActiveModules([...current]);
+      markUnsaved();
       syncAndRenderModules(todayKey);
     });
   });
 
-  container.querySelectorAll("[data-delete-custom-mod]").forEach(btn => {
+  drawer.querySelectorAll("[data-delete-custom-mod]").forEach(btn => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const delId = e.target.dataset.deleteCustomMod;
       saveCustomModules(getCustomModules().filter(cm => cm.id !== delId));
       setActiveModules(getActiveModules().filter(id => id !== delId));
       delete sessionFeedsCache[delId];
+      markUnsaved();
       renderModuleToggles(todayKey);
       syncAndRenderModules(todayKey);
     });
@@ -775,7 +940,6 @@ function initCustomModuleBuilder(todayKey) {
   const apiPathInput = document.getElementById("custom-mod-api-path");
   const form = document.getElementById("create-module-form");
 
-  // API Help & Examples Panel Toggle + Auto-fill
   const apiHelpBtn = document.getElementById("api-help-toggle");
   const apiHelpPanel = document.getElementById("api-examples-panel");
   if (apiHelpBtn && apiHelpPanel) {
@@ -851,6 +1015,7 @@ function initCustomModuleBuilder(todayKey) {
 
     saveCustomModules([...getCustomModules(), newModule]);
     setActiveModules([...getActiveModules(), id]);
+    markUnsaved();
 
     form.reset();
     typeSelect.dispatchEvent(new Event("change"));
@@ -861,10 +1026,9 @@ function initCustomModuleBuilder(todayKey) {
 
 function loadTodayJournal(todayKey) {
   const entry = getAllData()[todayKey]?.journal;
-  if (!entry) return;
-  document.getElementById("goals").value = entry.goals || "";
-  document.getElementById("resolutions").value = entry.resolutions || "";
-  document.getElementById("accomplishments").value = entry.accomplishments || "";
+  document.getElementById("goals").value = entry?.goals || "";
+  document.getElementById("resolutions").value = entry?.resolutions || "";
+  document.getElementById("accomplishments").value = entry?.accomplishments || "";
 }
 
 function populateArchiveDropdown() {
@@ -962,6 +1126,94 @@ function renderArchiveEntry(dateKey) {
   display.classList.remove("hidden");
 }
 
+function dismissWelcomeBanner() {
+  localStorage.setItem(ONBOARDED_KEY, "true");
+  const banner = document.getElementById("welcome-banner");
+  if (banner) banner.classList.add("hidden");
+}
+
+function initWelcomeBanner() {
+  const banner = document.getElementById("welcome-banner");
+  if (!banner) return;
+
+  const alreadyOnboarded = localStorage.getItem(ONBOARDED_KEY) === "true";
+  const hasExistingHistory = Object.keys(getAllData()).length > 0;
+
+  if (!alreadyOnboarded && !hasExistingHistory) {
+    banner.classList.remove("hidden");
+  }
+
+  document.getElementById("dismiss-welcome-btn")?.addEventListener("click", dismissWelcomeBanner);
+  document.getElementById("welcome-got-it-btn")?.addEventListener("click", dismissWelcomeBanner);
+  document.getElementById("welcome-restore-btn")?.addEventListener("click", () => {
+    document.getElementById("import-file")?.click();
+  });
+}
+
+function isPlainObject(val) {
+  return Boolean(val) && typeof val === "object" && !Array.isArray(val);
+}
+
+function restoreFromBackupPayload(parsed, todayKey) {
+  if (!isPlainObject(parsed)) {
+    throw new Error("Backup file must contain a JSON object.");
+  }
+
+  let restoredEntries = null;
+  if (isPlainObject(parsed.entries)) {
+    restoredEntries = parsed.entries;
+  } else {
+    const dateKeys = Object.keys(parsed).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k));
+    if (dateKeys.length > 0) {
+      restoredEntries = {};
+      dateKeys.forEach(k => {
+        if (isPlainObject(parsed[k])) restoredEntries[k] = parsed[k];
+      });
+    }
+  }
+
+  if (!restoredEntries) {
+    throw new Error("Unrecognized backup format: missing valid dashboard entries.");
+  }
+
+  const existingEntriesCount = Object.keys(getAllData()).length;
+  const incomingEntriesCount = Object.keys(restoredEntries).length;
+  if (existingEntriesCount > 0 || hasUnsavedChanges) {
+    const confirmed = window.confirm(
+      `Restore ${incomingEntriesCount} saved day(s) from this backup? This will replace your current browser dashboard data.`
+    );
+    if (!confirmed) return false;
+  }
+
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(restoredEntries));
+
+  if (Array.isArray(parsed.recurringTasks)) {
+    saveRecurringTasks(parsed.recurringTasks);
+  }
+  if (Array.isArray(parsed.customModules)) {
+    saveCustomModules(parsed.customModules);
+  }
+  if (Array.isArray(parsed.activeModules)) {
+    setActiveModules(parsed.activeModules);
+  }
+
+  isEditingTasks = false;
+  editingCustomId = null;
+  sessionFeedsCache = {};
+  sessionTaskStatus = {};
+  sessionCustomValues = {};
+
+  renderModuleToggles(todayKey);
+  syncAndRenderModules(todayKey);
+  loadTodayJournal(todayKey);
+  populateArchiveDropdown();
+  renderArchiveEntry("");
+
+  dismissWelcomeBanner();
+  markSaved(`✓ Restored (${incomingEntriesCount}d)`);
+  return true;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const todayKey = getTodayKey();
   const options = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
@@ -969,11 +1221,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
   setGreeting();
   initTheme();
+  initWelcomeBanner();
   initCustomModuleBuilder(todayKey);
   renderModuleToggles(todayKey);
   syncAndRenderModules(todayKey);
   loadTodayJournal(todayKey);
   populateArchiveDropdown();
+
+  ["goals", "resolutions", "accomplishments"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener("input", markUnsaved);
+  });
+
+  window.addEventListener("beforeunload", (e) => {
+    if (!hasUnsavedChanges) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
 
   const drawer = document.getElementById("module-drawer");
   const customizeBtn = document.getElementById("customize-btn");
@@ -989,7 +1253,7 @@ document.addEventListener("DOMContentLoaded", () => {
     customizeBtn.setAttribute("aria-expanded", "false");
   });
 
-  // Save Today's Entry: persists journal + ONLY currently active modules
+  // Save Today's Entry (triggered from top-bar Save button)
   document.getElementById("journal-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const activeIds = getActiveModules();
@@ -1079,10 +1343,7 @@ document.addEventListener("DOMContentLoaded", () => {
       renderArchiveEntry(todayKey);
     }
 
-    const status = document.getElementById("save-status");
-    status.textContent = "✓ Saved";
-    status.classList.add("visible");
-    setTimeout(() => status.classList.remove("visible"), 2500);
+    markSaved();
   });
 
   document.getElementById("archive-select").addEventListener("change", (e) => {
@@ -1103,5 +1364,27 @@ document.addEventListener("DOMContentLoaded", () => {
     a.download = `daily-dashboard-backup-${todayKey}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  });
+
+  const importBtn = document.getElementById("import-btn");
+  const importFile = document.getElementById("import-file");
+
+  importBtn.addEventListener("click", () => {
+    importFile.click();
+  });
+
+  importFile.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const rawText = await file.text();
+      const parsed = JSON.parse(rawText);
+      restoreFromBackupPayload(parsed, todayKey);
+    } catch (err) {
+      alert(`Could not restore backup: ${err.message}`);
+    } finally {
+      importFile.value = "";
+    }
   });
 });
