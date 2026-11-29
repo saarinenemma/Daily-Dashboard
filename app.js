@@ -1,4 +1,3 @@
-
 const STORAGE_KEY = "brother_daily_dashboard_v1";
 const THEME_KEY = "brother_dashboard_theme";
 const MODULES_KEY = "brother_dashboard_active_modules";
@@ -152,29 +151,6 @@ const BUILTIN_MODULES = {
       if (!events.length) throw new Error("No Wikipedia events returned");
       const pick = events[Math.floor(Math.random() * events.length)];
       return { text: `${pick.year}: ${pick.text}`, meta: "Wikipedia Archive" };
-    }
-  },
-  arxiv: {
-    id: "arxiv",
-    label: "🤖 Research Spark",
-    description: "Random recent Machine Learning or EdTech paper from arXiv",
-    accentClass: "purple",
-    defaultEnabled: false,
-    fallback: {
-      text: "Attention Is All You Need — Proposes the Transformer architecture based solely on attention mechanisms.",
-      meta: "arXiv • cs.CL"
-    },
-    async fetch() {
-      const start = Math.floor(Math.random() * 40);
-      const url = `https://export.arxiv.org/api/query?search_query=cat:cs.LG+AND+all:education&start=${start}&max_results=1`;
-      const xmlText = await fetchWithTimeout(url).then(r => r.text());
-      const doc = new DOMParser().parseFromString(xmlText, "text/xml");
-      const entry = doc.querySelector("entry");
-      if (!entry) throw new Error("No arXiv entry found");
-      const title = entry.querySelector("title").textContent.replace(/\s+/g, " ").trim();
-      const summary = entry.querySelector("summary").textContent.replace(/\s+/g, " ").trim();
-      const shortSummary = summary.length > 180 ? summary.slice(0, 177) + "..." : summary;
-      return { text: `${title} — ${shortSummary}`, meta: "arXiv (cs.LG)" };
     }
   }
 };
@@ -724,21 +700,45 @@ function renderModuleToggles(todayKey) {
   const activeIds = new Set(getActiveModules());
   const allModules = Object.values(getAllModulesMap());
 
-  container.innerHTML = allModules.map(mod => `
-    <label class="module-toggle-item" for="toggle-${escapeHTML(mod.id)}" title="${escapeHTML(mod.description)}">
-      <div class="module-info">
-        <span class="module-title">${escapeHTML(mod.label)}</span>
-        <span class="module-desc">${escapeHTML(mod.description)}</span>
+  container.innerHTML = allModules.map(mod => {
+    const isLong = mod.label.length > 26 || mod.description.length > 36;
+    return `
+      <div class="module-toggle-item" data-card-id="${escapeHTML(mod.id)}">
+        <div class="module-info" role="button" tabindex="0" aria-expanded="false" title="Click to expand or collapse full details">
+          <span class="module-title">${escapeHTML(mod.label)}</span>
+          <span class="module-desc">${escapeHTML(mod.description)}</span>
+          ${isLong ? `<span class="module-expand-hint">Show more ▾</span>` : ""}
+        </div>
+        <div class="module-actions-end">
+          ${mod.isCustom ? `<button type="button" class="module-delete-btn" data-delete-custom-mod="${escapeHTML(mod.id)}" title="Delete custom module">🗑</button>` : ""}
+          <label class="switch" aria-label="Toggle ${escapeHTML(mod.label)}">
+            <input type="checkbox" id="toggle-${escapeHTML(mod.id)}" data-module-id="${escapeHTML(mod.id)}" ${activeIds.has(mod.id) ? "checked" : ""}>
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
-      <div class="module-actions-end">
-        ${mod.isCustom ? `<button type="button" class="module-delete-btn" data-delete-custom-mod="${escapeHTML(mod.id)}" title="Delete custom module">🗑</button>` : ""}
-        <span class="switch">
-          <input type="checkbox" id="toggle-${escapeHTML(mod.id)}" data-module-id="${escapeHTML(mod.id)}" ${activeIds.has(mod.id) ? "checked" : ""}>
-          <span class="slider"></span>
-        </span>
-      </div>
-    </label>
-  `).join("");
+    `;
+  }).join("");
+
+  container.querySelectorAll(".module-info").forEach(infoEl => {
+    const toggleExpand = () => {
+      const card = infoEl.closest(".module-toggle-item");
+      const expanded = card.classList.toggle("expanded");
+      infoEl.setAttribute("aria-expanded", String(expanded));
+      const hint = infoEl.querySelector(".module-expand-hint");
+      if (hint) {
+        hint.textContent = expanded ? "Show less ▴" : "Show more ▾";
+      }
+    };
+
+    infoEl.addEventListener("click", toggleExpand);
+    infoEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggleExpand();
+      }
+    });
+  });
 
   container.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
     checkbox.addEventListener("change", (e) => {
@@ -756,7 +756,6 @@ function renderModuleToggles(todayKey) {
 
   container.querySelectorAll("[data-delete-custom-mod]").forEach(btn => {
     btn.addEventListener("click", (e) => {
-      e.preventDefault();
       e.stopPropagation();
       const delId = e.target.dataset.deleteCustomMod;
       saveCustomModules(getCustomModules().filter(cm => cm.id !== delId));
