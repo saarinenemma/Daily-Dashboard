@@ -1,3 +1,4 @@
+
 const STORAGE_KEY = "brother_daily_dashboard_v1";
 const THEME_KEY = "brother_dashboard_theme";
 const MODULES_KEY = "brother_dashboard_active_modules";
@@ -26,6 +27,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Safely extracts nested JSON values via dot notation (e.g. "data.quote" or "results.0.question")
+function getByPath(obj, path) {
+  if (!path) return "";
+  return path.split(".").reduce((acc, key) => (acc && acc[key] !== undefined ? acc[key] : undefined), obj);
 }
 
 const BUILTIN_MODULES = {
@@ -192,6 +199,40 @@ function saveCustomModules(list) {
 function getAllModulesMap() {
   const map = { ...BUILTIN_MODULES };
   getCustomModules().forEach(cm => {
+    if (cm.type === "api") {
+      map[cm.id] = {
+        id: cm.id,
+        label: `🔌 ${cm.title}`,
+        rawTitle: cm.title,
+        description: `Custom API (${cm.url})`,
+        accentClass: cm.accentClass || "purple",
+        isCustom: true,
+        isCustomApi: true,
+        isInteractive: false,
+        customConfig: cm,
+        async fetch() {
+          const res = await fetchWithTimeout(cm.url, {
+            headers: { Accept: "application/json" }
+          }).then(r => r.json());
+
+          const textVal = getByPath(res, cm.textPath);
+          if (textVal === undefined || textVal === null || typeof textVal === "object") {
+            const topKeys = Object.keys(res || {}).join(", ");
+            return {
+              text: `Path "${cm.textPath}" not found in JSON response. Available top-level keys: [${topKeys || "none"}]`,
+              meta: "Check JSON Path"
+            };
+          }
+          const metaVal = cm.metaPath ? getByPath(res, cm.metaPath) : "";
+          return {
+            text: String(textVal).trim(),
+            meta: metaVal && typeof metaVal !== "object" ? String(metaVal).trim() : ""
+          };
+        }
+      };
+      return;
+    }
+
     const typeLabel = cm.type === "checklist" ? "Checklist" : cm.type === "slider" ? "1–10 Slider" : "Textbox";
     map[cm.id] = {
       id: cm.id,
@@ -368,7 +409,7 @@ function buildTasksCardHTML(todayKey) {
   `;
 }
 
-/* User-Created Custom Module Card (Checklist, Slider, or Textbox) */
+/* User-Created Interactive Custom Module Card (Checklist, Slider, or Textbox) */
 function buildCustomCardHTML(mod, todayKey) {
   const cfg = mod.customConfig;
   const isEditing = editingCustomId === mod.id;
@@ -439,7 +480,6 @@ function buildCustomCardHTML(mod, todayKey) {
     bodyHTML = `${listHTML}${addFormHTML}`;
     footerHTML = `<div class="task-progress">${doneCount} / ${items.length} completed today</div>`;
   } else {
-    // Textbox
     const textVal = currentVal?.text || "";
     const placeholder = cfg.placeholder || "Write your daily note...";
     bodyHTML = `
@@ -459,7 +499,6 @@ function buildCustomCardHTML(mod, todayKey) {
 }
 
 function attachInteractiveListeners(todayKey) {
-  // Built-in Daily Tasks listeners
   const editBtn = document.getElementById("toggle-task-edit-btn");
   if (editBtn) {
     editBtn.addEventListener("click", () => {
@@ -497,7 +536,6 @@ function attachInteractiveListeners(todayKey) {
     });
   }
 
-  // Custom Module Edit Title Toggle
   document.querySelectorAll(".custom-edit-toggle").forEach(btn => {
     btn.addEventListener("click", (e) => {
       const modId = e.target.dataset.customEditId;
@@ -518,7 +556,6 @@ function attachInteractiveListeners(todayKey) {
     });
   });
 
-  // Custom Slider listeners
   document.querySelectorAll(".custom-range").forEach(slider => {
     slider.addEventListener("input", (e) => {
       const modId = e.target.dataset.customSlider;
@@ -531,7 +568,6 @@ function attachInteractiveListeners(todayKey) {
     });
   });
 
-  // Custom Textbox listeners
   document.querySelectorAll(".custom-card-textarea").forEach(area => {
     area.addEventListener("input", (e) => {
       const modId = e.target.dataset.customText;
@@ -541,7 +577,6 @@ function attachInteractiveListeners(todayKey) {
     });
   });
 
-  // Custom Checklist item check
   document.querySelectorAll(".custom-check-input").forEach(cb => {
     cb.addEventListener("change", (e) => {
       const modId = e.target.dataset.customMod;
@@ -555,7 +590,6 @@ function attachInteractiveListeners(todayKey) {
     });
   });
 
-  // Custom Checklist delete item
   document.querySelectorAll(".custom-del-item").forEach(btn => {
     btn.addEventListener("click", (e) => {
       const modId = e.target.dataset.customMod;
@@ -569,7 +603,6 @@ function attachInteractiveListeners(todayKey) {
     });
   });
 
-  // Custom Checklist add item
   document.querySelectorAll(".custom-add-item-form").forEach(form => {
     form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -592,9 +625,10 @@ function attachInteractiveListeners(todayKey) {
 
 function formatModuleText(modId, text) {
   if (modId === "bible") {
-    return `“${text}”`;
+    return `“${escapeHTML(text)}”`;
   }
-  return text.replace(
+  const safe = escapeHTML(text);
+  return safe.replace(
     /\[Answer:\s*(.+?)\]/,
     `<details style="margin-top:0.55rem;cursor:pointer;"><summary style="color:var(--primary);font-weight:600;user-select:none;">Reveal Answer</summary><span style="display:block;margin-top:0.3rem;color:var(--text);">$1</span></details>`
   );
@@ -604,16 +638,16 @@ function buildModuleCardHTML(mod, text, meta, todayKey) {
   if (mod.id === "tasks") {
     return buildTasksCardHTML(todayKey);
   }
-  if (mod.isCustom) {
+  if (mod.isCustom && mod.isInteractive) {
     return buildCustomCardHTML(mod, todayKey);
   }
   const formattedText = formatModuleText(mod.id, text);
-  const metaHTML = meta ? `<cite class="quote-meta">— ${meta}</cite>` : "";
+  const metaHTML = meta ? `<cite class="quote-meta">— ${escapeHTML(meta)}</cite>` : "";
 
   return `
-    <article id="feed-card-${mod.id}" class="card feed-card card-${mod.accentClass}">
+    <article id="feed-card-${escapeHTML(mod.id)}" class="card feed-card card-${mod.accentClass}">
       <div class="card-header">
-        <span class="badge badge-${mod.accentClass}">${mod.label}</span>
+        <span class="badge badge-${mod.accentClass}">${escapeHTML(mod.label)}</span>
       </div>
       <div class="quote-text">${formattedText}</div>
       ${metaHTML}
@@ -674,8 +708,11 @@ async function syncAndRenderModules(todayKey) {
       try {
         sessionFeedsCache[id] = await mod.fetch();
       } catch (err) {
-        console.warn(`Fallback used for module "${id}":`, err);
-        sessionFeedsCache[id] = mod.fallback;
+        console.warn(`Fallback/error for module "${id}":`, err);
+        sessionFeedsCache[id] = mod.fallback || {
+          text: `Failed to fetch ${mod.customConfig?.url || "API"} (check URL or browser CORS policy).`,
+          meta: "API Error"
+        };
       }
       renderGrid();
     })
@@ -724,6 +761,7 @@ function renderModuleToggles(todayKey) {
       const delId = e.target.dataset.deleteCustomMod;
       saveCustomModules(getCustomModules().filter(cm => cm.id !== delId));
       setActiveModules(getActiveModules().filter(id => id !== delId));
+      delete sessionFeedsCache[delId];
       renderModuleToggles(todayKey);
       syncAndRenderModules(todayKey);
     });
@@ -734,19 +772,32 @@ function initCustomModuleBuilder(todayKey) {
   const typeSelect = document.getElementById("custom-mod-type");
   const optLabel = document.getElementById("builder-options-label");
   const optInput = document.getElementById("custom-mod-options");
+  const apiPathWrap = document.getElementById("builder-api-path-wrap");
+  const apiPathInput = document.getElementById("custom-mod-api-path");
   const form = document.getElementById("create-module-form");
 
   typeSelect.addEventListener("change", () => {
     const val = typeSelect.value;
-    if (val === "checklist") {
-      optLabel.textContent = "Starter Items (comma-separated)";
-      optInput.placeholder = "e.g., Read 10 pages, Stretch, Water plants";
-    } else if (val === "slider") {
-      optLabel.textContent = "Low / High Labels (comma-separated)";
-      optInput.placeholder = "e.g., Drained, Unstoppable";
+    apiPathWrap.classList.toggle("hidden", val !== "api");
+
+    if (val === "api") {
+      optLabel.textContent = "GET Endpoint URL";
+      optInput.placeholder = "https://api.example.com/daily";
+      optInput.required = true;
+      apiPathInput.required = true;
     } else {
-      optLabel.textContent = "Placeholder Text (Optional)";
-      optInput.placeholder = "e.g., Write a quick thought...";
+      optInput.required = false;
+      apiPathInput.required = false;
+      if (val === "checklist") {
+        optLabel.textContent = "Starter Items (comma-separated)";
+        optInput.placeholder = "e.g., Read 10 pages, Stretch, Water plants";
+      } else if (val === "slider") {
+        optLabel.textContent = "Low / High Labels (comma-separated)";
+        optInput.placeholder = "e.g., Drained, Unstoppable";
+      } else {
+        optLabel.textContent = "Placeholder Text (Optional)";
+        optInput.placeholder = "e.g., Write a quick thought...";
+      }
     }
   });
 
@@ -763,7 +814,12 @@ function initCustomModuleBuilder(todayKey) {
 
     const newModule = { id, title, type, accentClass };
 
-    if (type === "checklist") {
+    if (type === "api") {
+      const [textPath, metaPath] = apiPathInput.value.split("|").map(s => s.trim());
+      newModule.url = rawOpt;
+      newModule.textPath = textPath || "text";
+      newModule.metaPath = metaPath || "";
+    } else if (type === "checklist") {
       const parts = rawOpt ? rawOpt.split(",").map(s => s.trim()).filter(Boolean) : [];
       newModule.items = parts.map((text, idx) => ({ id: `ci_${Date.now()}_${idx}`, text }));
     } else if (type === "slider") {
@@ -823,6 +879,7 @@ function renderArchiveEntry(dateKey) {
   const f = data.feeds || {};
   const taskSnap = data.taskSnapshot || [];
   const customSnap = data.customSnapshots || [];
+  const allMap = getAllModulesMap();
 
   const taskArchiveBlock = taskSnap.length > 0
     ? `<div class="archive-block">
@@ -851,13 +908,13 @@ function renderArchiveEntry(dateKey) {
   }).join("");
 
   const savedFeedBlocks = Object.entries(f).map(([id, item]) => {
-    const mod = BUILTIN_MODULES[id];
-    const title = mod ? mod.label : id.toUpperCase();
+    const mod = allMap[id];
+    const title = mod ? mod.label : (item.label || id.toUpperCase());
     const formatted = formatModuleText(id, item.text || "");
-    const meta = item.meta ? `<div class="quote-meta">— ${item.meta}</div>` : "";
+    const meta = item.meta ? `<div class="quote-meta">— ${escapeHTML(item.meta)}</div>` : "";
     return `
       <div class="archive-block">
-        <h4>${title}</h4>
+        <h4>${escapeHTML(title)}</h4>
         <div>${formatted}</div>
         ${meta}
       </div>
@@ -867,15 +924,15 @@ function renderArchiveEntry(dateKey) {
   display.innerHTML = `
     <div class="archive-block">
       <h4>🎯 Goals</h4>
-      <p>${j.goals || "<em>No goals recorded</em>"}</p>
+      <p>${j.goals ? escapeHTML(j.goals) : "<em>No goals recorded</em>"}</p>
     </div>
     <div class="archive-block">
       <h4>🧭 Resolutions</h4>
-      <p>${j.resolutions || "<em>No update recorded</em>"}</p>
+      <p>${j.resolutions ? escapeHTML(j.resolutions) : "<em>No update recorded</em>"}</p>
     </div>
     <div class="archive-block">
       <h4>🏆 Accomplishments</h4>
-      <p>${j.accomplishments || "<em>No accomplishments recorded</em>"}</p>
+      <p>${j.accomplishments ? escapeHTML(j.accomplishments) : "<em>No accomplishments recorded</em>"}</p>
     </div>
     ${taskArchiveBlock}
     ${customArchiveBlocks}
@@ -917,6 +974,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("journal-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const activeIds = getActiveModules();
+    const allMap = getAllModulesMap();
 
     const journal = {
       goals: document.getElementById("goals").value.trim(),
@@ -925,10 +983,15 @@ document.addEventListener("DOMContentLoaded", () => {
       updatedAt: new Date().toISOString()
     };
 
+    // Persist active built-in AND custom API feeds (including label snapshot in case custom module is later deleted)
     const activeFeedsToSave = {};
     activeIds.forEach(id => {
-      if (BUILTIN_MODULES[id] && !BUILTIN_MODULES[id].isInteractive && sessionFeedsCache[id]) {
-        activeFeedsToSave[id] = sessionFeedsCache[id];
+      const mod = allMap[id];
+      if (mod && !mod.isInteractive && sessionFeedsCache[id]) {
+        activeFeedsToSave[id] = {
+          ...sessionFeedsCache[id],
+          label: mod.label
+        };
       }
     });
 
@@ -945,13 +1008,13 @@ document.addEventListener("DOMContentLoaded", () => {
       }));
     }
 
-    // Snapshot active custom modules
+    // Snapshot active interactive custom modules
     const customVals = getTodayCustomValues(todayKey);
     const customModulesToSave = {};
     const customSnapshotsToSave = [];
 
     getCustomModules().forEach(cm => {
-      if (!activeIds.includes(cm.id)) return;
+      if (cm.type === "api" || !activeIds.includes(cm.id)) return;
       const valObj = customVals[cm.id] || {};
       customModulesToSave[cm.id] = valObj;
 
