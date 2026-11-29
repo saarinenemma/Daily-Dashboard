@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
   <div class="container">
@@ -31,16 +31,47 @@
       </div>
     </header>
 
-    <!-- Collapsible Module Customizer -->
+    <!-- Collapsible Module Customizer & Builder -->
     <section id="module-drawer" class="card module-drawer hidden" aria-label="Customize Dashboard Modules">
       <div class="drawer-header">
         <div>
           <h3>Active Daily Modules</h3>
-          <p class="section-desc">Choose which daily feeds appear on your dashboard and get archived.</p>
+          <p class="section-desc">Toggle built-in feeds or build your own recurring widgets.</p>
         </div>
         <button id="close-drawer-btn" class="btn-icon" aria-label="Close Customizer">✕</button>
       </div>
+
+      <!-- Existing + Custom Module Toggles -->
       <div id="module-toggles" class="module-toggles-grid"></div>
+
+      <!-- Custom Module Creator -->
+      <div class="custom-builder">
+        <h4>+ Create Custom Module</h4>
+        <form id="create-module-form" class="builder-grid">
+          <div class="builder-field">
+            <label for="custom-mod-title">Module Title</label>
+            <input type="text" id="custom-mod-title" placeholder="e.g., Energy Level, Kid Quote, Reading..." required />
+          </div>
+
+          <div class="builder-field">
+            <label for="custom-mod-type">Widget Type</label>
+            <select id="custom-mod-type">
+              <option value="textbox">Textbox (Daily Note)</option>
+              <option value="slider">Slider (1–10 Scale)</option>
+              <option value="checklist">Checklist (Recurring Items)</option>
+            </select>
+          </div>
+
+          <div class="builder-field" id="builder-options-wrap">
+            <label for="custom-mod-options" id="builder-options-label">Placeholder Text (Optional)</label>
+            <input type="text" id="custom-mod-options" placeholder="e.g., Write a quick thought..." />
+          </div>
+
+          <div class="builder-submit">
+            <button type="submit" class="btn-primary">Add Module</button>
+          </div>
+        </form>
+      </div>
     </section>
 
     <!-- Dynamic Modular Feeds Grid -->
@@ -111,6 +142,6 @@
     </div>
   </div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
